@@ -1,29 +1,26 @@
 # Neural-Decider
 
-> AI-Powered Self-Analysis Through Intuitive Choice-Based Decision Making
+> An AI-assisted reflection experiment built around choice-based scenarios
 
 ## 🎯 Overview
 
-**Neural-Decider** is an innovative AI application that interprets human behavior and provides meaningful self-analysis through simple, quick decision-making—not data overload. By analyzing the choices you make, the AI learns your patterns and delivers impactful insights about your decision-making style, preferences, and behavioral tendencies.
+**Neural-Decider** presents short scenarios, generates reflections based on the choices you make, and shows visual summaries of your responses. It is an exploratory project, not a validated psychological assessment.
 
 **Live Demo:** [decision-timer.vercel.app](https://decision-timer.vercel.app)
 
 ## 💡 Why Neural-Decider?
 
-Traditional self-analysis tools overwhelm users with questionnaires and data. Neural-Decider takes a different approach:
+The experiment combines short scenarios, generated feedback, and charts:
 
-- **Choice-Based Analysis**: Make intuitive decisions, not tedious surveys
-- **AI-Powered Insights**: Google Generative AI interprets your patterns
-- **Simple & Quick**: Get meaningful results in minutes, not hours
-- **Visual Feedback**: See your decision patterns with interactive charts
-- **Impactful**: Understand yourself better through real behavioral analysis
+- **Choice-Based Scenarios**: Make a choice in each short scenario
+- **AI-Generated Reflections**: Google Generative AI generates feedback based on your choices
+- **Visual Feedback**: View summaries of your responses in interactive charts
 
 ## 🚀 Features
 
 - **Interactive Decision Making**: Present with engaging scenarios and choices
-- **Real-time AI Analysis**: Google Generative AI processes your decisions
-- **Pattern Recognition**: Identify behavioral trends and decision-making styles
-- **Visual Analytics**: Beautiful charts powered by Recharts to visualize insights
+- **AI-Generated Feedback**: Google Generative AI responds to your choices
+- **Visual Summaries**: Recharts displays response summaries
 - **Responsive Design**: Works seamlessly on desktop and mobile devices
 - **Instant Results**: Get AI-generated insights immediately after your choices
 
@@ -109,9 +106,9 @@ npm run preview
 
 1. **Decision Scenarios**: You're presented with thought-provoking decision scenarios
 2. **Make Choices**: Select your intuitive response to each scenario
-3. **AI Analysis**: Google Generative AI analyzes your decision patterns
-4. **Get Insights**: Receive personalized insights about your behavior and decision-making style
-5. **View Analytics**: Explore visual representations of your patterns through interactive charts
+3. **AI Request**: The app asks Google Generative AI for a reflection based on your choices
+4. **Read the Reflection**: Review the generated response as a prompt for reflection
+5. **View Charts**: Explore a visual summary of your responses
 
 ## 🔧 Dependencies
 
@@ -130,16 +127,16 @@ npm run preview
 ## 🌟 Key Features Explained
 
 ### Choice-Based Interface
-Instead of long forms, users engage with scenarios and make quick decisions that form the basis of analysis.
+Users make choices in short scenarios that provide context for the generated reflection.
 
 ### AI-Powered Interpretation
-The Google Generative AI model processes decision patterns to identify behavioral traits and preferences.
+Google Generative AI uses the submitted choices to generate a brief reflection. It does not establish behavioral traits or preferences.
 
 ### Visual Analytics
-Recharts provides beautiful, interactive visualizations to help users understand their decision patterns at a glance.
+Recharts shows a visual summary of the responses.
 
 ### Real-time Processing
-Decisions are analyzed in real-time, providing immediate feedback and insights.
+After the choices are submitted, the app displays the generated feedback.
 
 ## 📱 Browser Support
 
