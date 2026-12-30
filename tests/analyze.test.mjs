@@ -10,7 +10,9 @@ const env = {
   UPSTASH_REDIS_REST_TOKEN: 'test-redis-secret'
 };
 const original = Object.fromEntries([...Object.keys(env), 'GEMINI_DAILY_REQUEST_BUDGET'].map(k => [k, process.env[k]]));
+let logOutput;
 beforeEach(() => {
+  logOutput = mock.method(console, 'info', () => {});
   Object.assign(process.env, env);
   delete process.env.GEMINI_DAILY_REQUEST_BUDGET;
 });
@@ -46,6 +48,13 @@ function upstream(gemini = generated, limiter = () => Response.json({ result: 1 
   });
 }
 
+function diagnostics() {
+  return logOutput.mock.calls.map(call => {
+    assert.equal(call.arguments.length, 1);
+    return JSON.parse(call.arguments[0]);
+  });
+}
+
 test('complete quiz produces only the validated reflection', async () => {
   const network = upstream();
   const response = await POST(request());
@@ -53,6 +62,19 @@ test('complete quiz produces only the validated reflection', async () => {
   assert.equal(response.headers.get('Cache-Control'), 'no-store');
   assert.deepEqual(await response.json(), { archetype: 'CALM. KEEN. QUICK. CURIOUS. PATIENT.', insight: profile.insight });
   assert.equal(network.mock.callCount(), 2);
+  const logs = diagnostics();
+  assert.deepEqual(logs.map(l => l.event), [
+    'validation.complete', 'redis.complete', 'gemini.start', 'gemini.headers', 'endpoint.complete'
+  ]);
+  assert.equal(new Set(logs.map(l => l.requestId)).size, 1);
+  assert.match(logs[0].requestId, /^[a-f0-9-]{36}$/);
+  assert.equal(logs[3].status, 200);
+  assert.equal(logs[4].status, 200);
+  for (const entry of logs) {
+    assert.equal(entry.component, 'analyze');
+    assert.ok(Number.isInteger(entry.elapsedMs) && entry.elapsedMs >= 0 && entry.elapsedMs <= logs[4].elapsedMs);
+    assert.ok(Object.keys(entry).every(k => ['component', 'requestId', 'event', 'outcome', 'status', 'elapsedMs'].includes(k)));
+  }
 });
 
 test('rejects malformed, incomplete, altered and out-of-order decisions before contacting services', async () => {
@@ -131,6 +153,8 @@ test('Gemini deadline returns 504 without exposing the upstream exception', asyn
   upstream(() => { throw new DOMException(env.GEMINI_API_KEY, 'TimeoutError'); });
   const response = await POST(request());
   assert.equal(response.status, 504);
+  assert.equal(diagnostics().at(-2).outcome, 'timeout_before_headers');
+  assert.equal(diagnostics().at(-1).status, 504);
   assert.deepEqual(await response.json(), { error: 'Analysis unavailable.' });
 });
 
@@ -176,4 +200,44 @@ test('invalid daily budget fails closed before any outbound call', async () => {
     assert.equal((await POST(request())).status, 503);
   }
   assert.equal(network.mock.callCount(), 0);
+});
+
+test('Gemini body timeout preserves received HTTP status and logs only safe metadata', async () => {
+  const controller = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  mock.method(AbortSignal, 'timeout', ms => ms === 25_000 ? controller.signal : timeout(ms));
+  upstream(() => ({
+    status: 200, ok: true,
+    async json() {
+      controller.abort();
+      throw new Error('private-provider-content');
+    }
+  }));
+  const response = await POST(request(payload, {
+    Authorization: 'Bearer private-authorization', 'x-request-id': 'private-participant'
+  }));
+  const logs = diagnostics();
+  assert.equal(response.status, 504);
+  assert.equal(logs.find(l => l.event === 'gemini.headers').status, 200);
+  assert.equal(logs.at(-2).outcome, 'timeout_reading_body');
+  assert.equal(logs.at(-1).event, 'endpoint.complete');
+  for (const value of [...Object.values(env), 'private-', ...decisions.map(d => d.choice)]) {
+    assert.equal(JSON.stringify(logs).includes(value), false);
+  }
+});
+
+test('rejected validation and a Redis timeout identify the failing stage and total duration', async () => {
+  const invalid = await POST(request('{'));
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(diagnostics().map(l => l.event), ['validation.complete', 'endpoint.complete']);
+  assert.equal(diagnostics()[0].outcome, 'invalid_request');
+  logOutput.mock.resetCalls();
+
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  mock.method(AbortSignal, 'timeout', ms => ms === 3000 ? AbortSignal.abort() : timeout(ms));
+  upstream(generated, ({signal}) => { signal.throwIfAborted(); });
+  assert.equal((await POST(request())).status, 503);
+  assert.deepEqual(diagnostics().map(l => l.event), ['validation.complete', 'redis.complete', 'endpoint.complete']);
+  assert.equal(diagnostics()[1].outcome, 'timeout');
+  assert.equal(diagnostics()[2].status, 503);
 });

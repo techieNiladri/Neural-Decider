@@ -15,7 +15,7 @@ const reserve = `
   return 1
 `;
 
-export async function analysisRetryAfter(request: Request, url: string, token: string) {
+export async function analysisRetryAfter(request: Request, url: string, token: string, signal: AbortSignal) {
   if (new URL(url).protocol !== 'https:') throw new Error('Invalid limiter configuration');
   const address = request.headers.get('x-vercel-forwarded-for')?.trim();
   // Requests without an identifiable Vercel client share a single budget.
@@ -35,7 +35,7 @@ export async function analysisRetryAfter(request: Request, url: string, token: s
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(['EVAL', reserve, 3, prefix + id, prefix + 'global', prefix + 'day:' + day,
       5, 60, dailyBudget, 60, 60, 86400]),
-    signal: AbortSignal.timeout(3000)
+    signal
   });
   if (!response.ok) throw new Error('Limiter unavailable');
   const { result } = await response.json();

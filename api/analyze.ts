@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { QUESTIONS } from '../constants.ts';
 import { analysisRetryAfter } from '../server/rate-limit.ts';
 import type { UserDecision } from '../types.ts';
@@ -50,20 +51,65 @@ async function readDecisions(request: Request): Promise<UserDecision[] | Respons
   }
 }
 
+type DiagnosticEvent = 'validation.complete' | 'redis.complete' | 'gemini.start' |
+  'gemini.headers' | 'gemini.failure' | 'configuration.failure' | 'endpoint.complete';
+
+type Outcome = 'ok' | 'invalid_request' | 'timeout' | 'rate_limited' | 'unavailable' |
+  'missing_configuration' | 'http_error' | 'incomplete' | 'invalid_response' |
+  'network_error' | 'timeout_before_headers' | 'timeout_reading_body' | 'internal_error';
+
+type Log = (event: DiagnosticEvent, start: number, outcome?: Outcome, status?: number) => void;
+
 export async function POST(request: Request) {
-  const decisions = await readDecisions(request);
-  if (decisions instanceof Response) return decisions;
-  const { GEMINI_API_KEY: key, UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token } = process.env;
-  if (!key?.trim() || !url?.trim() || !token?.trim()) return failure(503, 'Analysis unavailable.');
+  const start = performance.now();
+  const requestId = randomUUID();
+  const log: Log = (event, since, outcome, status) => {
+    console.info(JSON.stringify({ component: 'analyze', requestId, event, outcome, status,
+      elapsedMs: Math.round(performance.now() - since) }));
+  };
   try {
-    const retryAfter = await analysisRetryAfter(request, url, token);
+    const response = await analyze(request, log);
+    log('endpoint.complete', start, undefined, response.status);
+    return response;
+  } catch {
+    log('endpoint.complete', start, 'internal_error', 500);
+    return failure(500, 'Analysis unavailable.');
+  }
+}
+
+async function analyze(request: Request, log: Log) {
+  const validationStart = performance.now();
+  const decisions = await readDecisions(request);
+  if (decisions instanceof Response) {
+    log('validation.complete', validationStart, decisions.status === 408 ? 'timeout' : 'invalid_request', decisions.status);
+    return decisions;
+  }
+  log('validation.complete', validationStart, 'ok');
+  const { GEMINI_API_KEY: key, UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token } = process.env;
+  if (!key?.trim() || !url?.trim() || !token?.trim()) {
+    log('configuration.failure', validationStart, 'missing_configuration', 503);
+    return failure(503, 'Analysis unavailable.');
+  }
+  const redisStart = performance.now();
+  const redisDeadline = AbortSignal.timeout(3000);
+  try {
+    const retryAfter = await analysisRetryAfter(request, url, token, redisDeadline);
+    log('redis.complete', redisStart, retryAfter ? 'rate_limited' : 'ok');
     if (retryAfter) return failure(429, 'Too many requests.', { 'Retry-After': String(retryAfter) });
   } catch {
+    log('redis.complete', redisStart, redisDeadline.aborted ? 'timeout' : 'unavailable');
     return failure(503, 'Analysis unavailable.');
   }
 
   const summary = decisions.map(d => `${d.category}: ${d.choice}, ${d.timeTaken.toFixed(2)}s, timeout=${d.timedOut}`).join('\n');
+  const geminiStart = performance.now();
   const deadline = AbortSignal.timeout(25_000);
+  let receivedHeaders = false;
+  function geminiFailure(status: number, outcome: Outcome, message: string) {
+    log('gemini.failure', geminiStart, outcome, status);
+    return failure(status, message);
+  }
+  log('gemini.start', geminiStart);
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -81,22 +127,27 @@ export async function POST(request: Request) {
         }
       })
     });
-    if (!response.ok) return failure(response.status === 429 ? 503 : 502, 'Analysis unavailable.');
+    receivedHeaders = true;
+    log('gemini.headers', geminiStart, undefined, response.status);
+    if (!response.ok) return geminiFailure(response.status === 429 ? 503 : 502, 'http_error', 'Analysis unavailable.');
     const candidate = (await response.json()).candidates?.[0];
-    if (candidate?.finishReason !== 'STOP') return failure(502, 'Incomplete analysis.');
+    if (candidate?.finishReason !== 'STOP') return geminiFailure(502, 'incomplete', 'Incomplete analysis.');
     const output = candidate.content.parts.filter((part: { thought?: boolean }) => !part.thought)
       .map((part: { text?: string }) => part.text).join('');
     const { words, insight } = JSON.parse(output);
     if (!Array.isArray(words) || words.length !== 5 ||
         !words.every(w => typeof w === 'string' && /^[a-z][a-z-]{0,39}$/i.test(w)) ||
         new Set(words.map(w => w.toUpperCase())).size !== 5 ||
-        typeof insight !== 'string' || !insight.trim() || insight.length > 3000) return failure(502, 'Invalid analysis.');
+        typeof insight !== 'string' || !insight.trim() || insight.length > 3000) return geminiFailure(502, 'invalid_response', 'Invalid analysis.');
     const profile = { archetype: words.join('. ').toUpperCase() + '.', insight: insight.trim() };
     if ([key, token].some(secret => profile.archetype.includes(secret) || profile.insight.includes(secret)))
-      return failure(502, 'Invalid analysis.');
+      return geminiFailure(502, 'invalid_response', 'Invalid analysis.');
     return Response.json(profile,
       { headers: { 'Cache-Control': 'no-store' } });
   } catch {
-    return failure(deadline.aborted ? 504 : 502, 'Analysis unavailable.');
+    if (deadline.aborted) {
+      return geminiFailure(504, receivedHeaders ? 'timeout_reading_body' : 'timeout_before_headers', 'Analysis unavailable.');
+    }
+    return geminiFailure(502, receivedHeaders ? 'invalid_response' : 'network_error', 'Analysis unavailable.');
   }
 }
