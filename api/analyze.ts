@@ -119,6 +119,7 @@ async function analyze(request: Request, log: Log) {
       body: JSON.stringify({
         contents: [{ parts: [{ text: 'Reflect on these rapid decisions. Give five distinct single-word descriptors of these choices and a three-sentence reflection grounded in the responses. Avoid personality or diagnostic claims.\n' + summary }] }],
         generationConfig: {
+          thinkingConfig: { thinkingLevel: 'minimal' },
           temperature: 0.8, topP: 0.9, maxOutputTokens: 2048, responseMimeType: 'application/json',
           responseSchema: { type: 'OBJECT', required: ['words', 'insight'], properties: {
             words: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 5, maxItems: 5 },

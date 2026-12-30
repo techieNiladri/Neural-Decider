@@ -77,6 +77,16 @@ test('complete quiz produces only the validated reflection', async () => {
   }
 });
 
+test('outgoing Gemini Flash preview request specifies minimal thinking', async () => {
+  const network = upstream();
+  assert.equal((await POST(request())).status, 200);
+  const gemini = network.mock.calls.find(({ arguments: [url] }) =>
+    url === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent');
+  assert.ok(gemini, 'Expected a Gemini generateContent request');
+  const { generationConfig } = JSON.parse(gemini.arguments[1].body);
+  assert.deepEqual(generationConfig.thinkingConfig, { thinkingLevel: 'minimal' });
+});
+
 test('rejects malformed, incomplete, altered and out-of-order decisions before contacting services', async () => {
   const network = upstream();
   for (const first of [{ choice: 'free text' }, { questionId: 'q2' }, { category: 'unknown' },
