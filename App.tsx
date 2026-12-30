@@ -1,136 +1,71 @@
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { QUESTIONS } from './constants.ts';
-import { Question, UserDecision, Category, AnalysisResult } from './types.ts';
+import { type UserDecision, type AnalysisResult } from './types.ts';
+import { calculateRadarScores } from './services/radarScores.ts';
 import DecisionCard from './components/DecisionCard.tsx';
 import AnalysisView from './components/AnalysisView.tsx';
 import { getAIAnalysis } from './services/geminiService.ts';
+import { startQuiz, type QuizTurn } from './services/quiz.ts';
 
 const App: React.FC = () => {
   const [gameState, setGameState] = useState<'START' | 'NAME_ENTRY' | 'PLAYING' | 'ANALYZING' | 'RESULT'>('START');
   const [userName, setUserName] = useState('');
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [decisions, setDecisions] = useState<UserDecision[]>([]);
+  const [turn, setTurn] = useState<QuizTurn | null>(null);
+  const quizStarted = useRef(false);
+  const currentIndex = turn?.index ?? 0;
   const [timeLeft, setTimeLeft] = useState(8);
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   
-  const timerRef = useRef<any>(null);
-  const lastTickTime = useRef<number>(Date.now());
-
   const currentQuestion = QUESTIONS[currentIndex];
-
-  const handleDecision = useCallback((choice: string, timedOut: boolean = false) => {
-    if (gameState !== 'PLAYING') return;
-
-    const timeTaken = timedOut ? currentQuestion.timeLimit : currentQuestion.timeLimit - timeLeft;
-    
-    const newDecision: UserDecision = {
-      questionId: currentQuestion.id,
-      category: currentQuestion.category,
-      choice,
-      timeTaken,
-      timedOut
-    };
-
-    const updatedDecisions = [...decisions, newDecision];
-    setDecisions(updatedDecisions);
-
-    if (currentIndex < QUESTIONS.length - 1) {
-      setCurrentIndex(prev => prev + 1);
-      setTimeLeft(QUESTIONS[currentIndex + 1].timeLimit);
-    } else {
-      processAnalysis(updatedDecisions);
-    }
-  }, [currentIndex, decisions, gameState, timeLeft, currentQuestion]);
 
   const processAnalysis = async (allDecisions: UserDecision[]) => {
     setGameState('ANALYZING');
     
-    const traitScores: Record<string, { val: number; count: number }> = {
-      'Action': { val: 0, count: 0 },
-      'Risk': { val: 0, count: 0 },
-      'Control': { val: 0, count: 0 },
-      'Speed': { val: 0, count: 0 },
-      'Intuition': { val: 0, count: 0 }
-    };
+    const finalScores = calculateRadarScores(allDecisions);
 
-    allDecisions.forEach(d => {
-      if (d.category === Category.ACTION_DELAY) {
-        traitScores['Action'].count++;
-        if (d.choice.toLowerCase().includes("now") || d.choice.toLowerCase().includes("immediately")) traitScores['Action'].val += 100;
-      }
-      if (d.category === Category.COMFORT_GROWTH) {
-        traitScores['Risk'].count++;
-        if (d.choice.toLowerCase().includes("uncertain") || d.choice.toLowerCase().includes("experiment") || d.choice.toLowerCase().includes("adventure")) traitScores['Risk'].val += 100;
-      }
-      if (d.category === Category.CONTROL_TRUST) {
-        traitScores['Control'].count++;
-        if (d.choice.toLowerCase().includes("myself") || d.choice.toLowerCase().includes("plan") || d.choice.toLowerCase().includes("manual")) traitScores['Control'].val += 100;
-      }
-      if (d.category === Category.PRESSURE_RESPONSE) {
-        traitScores['Speed'].count++;
-        if (!d.timedOut && d.timeTaken < 2.5) traitScores['Speed'].val += 100;
-      }
-      if (d.category === Category.LOGIC_INTUITION) {
-        traitScores['Intuition'].count++;
-        if (d.choice.toLowerCase().includes("gut") || d.choice.toLowerCase().includes("vibe") || d.choice.toLowerCase().includes("open")) traitScores['Intuition'].val += 100;
-      }
-    });
-
-    const finalScores = Object.entries(traitScores).map(([name, s]) => ({
-      name,
-      value: s.count > 0 ? Math.max(15, Math.min(100, s.val / s.count)) : 50,
-      fullMark: 100
-    }));
-
-    const aiRaw = await getAIAnalysis(allDecisions);
-    const archetypeMatch = aiRaw.match(/ARCHETYPE:\s*(.*)/i);
-    const insightMatch = aiRaw.match(/INSIGHT:\s*([\s\S]*)/i);
+    let profile: Awaited<ReturnType<typeof getAIAnalysis>> | undefined;
+    let analysisError: string | undefined;
+    try {
+      profile = await getAIAnalysis(allDecisions);
+    } catch (error) {
+      analysisError = error instanceof Error && error.message === 'rate-limited'
+        ? 'Too many analysis requests. Please try again later.'
+        : 'The AI reflection is unavailable. You can still view your decision scores.';
+    }
 
     setAnalysisResult({
-      userName: userName || "Unknown Subject",
-      fiveWordProfile: archetypeMatch ? archetypeMatch[1].trim() : "UNCLASSIFIED. NEURAL. CORE. PATTERN. ACTIVE.",
-      title: "Decision Profile",
+      userName: userName || "Participant",
+      fiveWordProfile: profile?.archetype,
+      title: "Decision reflection",
       description: "Based on your real-time responses.",
       scores: finalScores,
-      geminiProfile: insightMatch ? insightMatch[1].trim() : aiRaw
+      geminiProfile: profile?.insight,
+      analysisError
     });
     setGameState('RESULT');
   };
 
   useEffect(() => {
-    if (gameState === 'PLAYING') {
-      lastTickTime.current = Date.now();
-      timerRef.current = setInterval(() => {
-        const now = Date.now();
-        const delta = (now - lastTickTime.current) / 1000;
-        lastTickTime.current = now;
-
-        setTimeLeft(prev => {
-          if (prev - delta <= 0) {
-            handleDecision("Timed Out", true);
-            return 0;
-          }
-          return prev - delta;
-        });
-      }, 100);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
-    }
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [gameState, handleDecision]);
+    if (gameState !== 'PLAYING' || !turn) return;
+    const timer = setInterval(() => {
+      const remaining = turn.remaining();
+      if (remaining === 0) turn.submit();
+      else setTimeLeft(remaining);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [gameState, turn]);
 
   const startNameEntry = () => setGameState('NAME_ENTRY');
   
   const startTest = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!userName.trim()) return;
-    setDecisions([]);
-    setCurrentIndex(0);
-    setTimeLeft(QUESTIONS[0].timeLimit);
+    if (!userName.trim() || quizStarted.current) return;
+    quizStarted.current = true;
+    startQuiz(nextTurn => {
+      setTurn(nextTurn);
+      setTimeLeft(QUESTIONS[nextTurn.index].timeLimit);
+    }, processAnalysis);
     setGameState('PLAYING');
   };
 
@@ -161,7 +96,7 @@ const App: React.FC = () => {
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-slate-200 via-white to-slate-400">DECIDER</span>
           </h1>
           <p className="text-xl md:text-2xl font-light text-slate-400 mb-20 max-w-xl mx-auto italic tracking-[0.15em] uppercase opacity-60">
-            How you decide says more than what you decide.
+            Explore how you choose under time pressure.
           </p>
           <button
             onClick={startNameEntry}
@@ -175,7 +110,7 @@ const App: React.FC = () => {
 
       {gameState === 'NAME_ENTRY' && (
         <div className="text-center w-full max-w-2xl px-8 animate-in fade-in slide-in-from-bottom-12 duration-1000">
-          <h2 className="text-slate-500 font-display font-bold tracking-[0.6em] uppercase text-[10px] mb-12 opacity-40">Identity Verification</h2>
+          <h2 className="text-slate-500 font-display font-bold tracking-[0.6em] uppercase text-[10px] mb-12 opacity-40">Your display name</h2>
           <form onSubmit={startTest} className="space-y-16">
             <div className="relative max-w-lg mx-auto">
               <input 
@@ -187,22 +122,26 @@ const App: React.FC = () => {
                 className="w-full bg-transparent border-b-2 border-white/10 py-6 text-3xl md:text-5xl text-center font-display font-bold text-white placeholder:text-white/5 focus:outline-none focus:border-cyan-500/50 transition-all uppercase tracking-tighter"
               />
             </div>
-            <button 
+            <p className="max-w-lg mx-auto text-sm leading-relaxed text-slate-300">
+              Your choices and response times are sent to Google Gemini for an AI-assisted reflection.
+              The results are not a validated psychological assessment.
+            </p>
+            <button
               type="submit"
               disabled={!userName.trim()}
               className="px-16 py-6 bg-white text-black font-display font-bold tracking-[0.4em] uppercase text-sm rounded-full disabled:opacity-20 transition-all hover:scale-105 active:scale-95 shadow-2xl"
             >
-              START TEST
+              START QUIZ
             </button>
           </form>
         </div>
       )}
 
-      {gameState === 'PLAYING' && (
+      {gameState === 'PLAYING' && turn && (
         <>
           <div className="absolute top-12 left-0 right-0 flex flex-col items-center gap-3">
             <div className="text-slate-500 font-display font-bold tracking-[0.6em] uppercase text-[9px] opacity-40">
-              Pattern Calibration: {userName}
+              Quiz progress for {userName}
             </div>
             <div className="flex gap-1.5">
               {QUESTIONS.map((_, i) => (
@@ -220,7 +159,7 @@ const App: React.FC = () => {
             key={currentIndex} 
             question={currentQuestion} 
             timeLeft={timeLeft} 
-            onSelect={handleDecision} 
+            onSelect={turn.submit}
           />
         </>
       )}
@@ -232,8 +171,8 @@ const App: React.FC = () => {
             <div className="absolute inset-0 w-20 h-20 border-t-[0.5px] border-white/60 rounded-full animate-spin" style={{ animationDuration: '3s' }} />
           </div>
           <div className="text-center space-y-6">
-            <h2 className="text-2xl font-display font-medium text-white tracking-[0.4em] uppercase">Synthesizing Profile</h2>
-            <p className="text-slate-600 font-display text-sm italic tracking-[0.3em] uppercase">Processing {userName}'s behavioral nodes</p>
+            <h2 className="text-2xl font-display font-medium text-white tracking-[0.4em] uppercase">Preparing your reflection</h2>
+            <p className="text-slate-600 font-display text-sm italic tracking-[0.3em] uppercase">Reflecting on your choices</p>
           </div>
         </div>
       )}
@@ -241,7 +180,7 @@ const App: React.FC = () => {
       {gameState === 'RESULT' && analysisResult && (
         <AnalysisView 
           result={analysisResult} 
-          onRestart={() => { setGameState('START'); setUserName(''); }} 
+          onRestart={() => { quizStarted.current = false; setGameState('START'); setUserName(''); }}
         />
       )}
 

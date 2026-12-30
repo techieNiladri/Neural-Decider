@@ -1,15 +1,18 @@
 
-export enum Category {
-  ACTION_DELAY = 'Action vs Delay',
-  COMFORT_GROWTH = 'Comfort vs Growth',
-  CONTROL_TRUST = 'Control vs Trust',
-  PRESSURE_RESPONSE = 'Pressure Response',
-  LOGIC_INTUITION = 'Logic vs Intuition'
-}
+export const Category = {
+  ACTION_DELAY: 'Action vs Delay',
+  COMFORT_GROWTH: 'Comfort vs Growth',
+  CONTROL_TRUST: 'Control vs Trust',
+  PRESSURE_RESPONSE: 'Pressure Response',
+  LOGIC_INTUITION: 'Logic vs Intuition'
+} as const;
+
+export type Category = typeof Category[keyof typeof Category];
 
 export interface Choice {
   text: string;
   trait: string;
+  radarScore: 0 | 1 | 'timed' | 'unscored';
 }
 
 export interface Question {
@@ -31,7 +34,7 @@ export interface UserDecision {
 
 export interface AnalysisResult {
   userName: string;
-  fiveWordProfile: string;
+  fiveWordProfile?: string;
   title: string;
   description: string;
   scores: {
@@ -39,5 +42,6 @@ export interface AnalysisResult {
     value: number;
     fullMark: number;
   }[];
+  analysisError?: string;
   geminiProfile?: string;
 }

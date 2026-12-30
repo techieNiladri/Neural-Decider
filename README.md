@@ -34,73 +34,32 @@ The experiment combines short scenarios, generated feedback, and charts:
 - **Styling**: HTML/CSS
 - **Deployment**: Vercel
 
-### Language Composition
-- TypeScript: 93.1%
-- HTML: 6.9%
+## Local development
 
-## 📋 Project Structure
+Use Node.js 24.x and run `npm ci`. Copy `.env.example` to `.env.local` and fill in the required server-only credentials below. Run `vercel dev` with the Vercel CLI from the repository root for the quiz and the API together. Use `npm run dev` for frontend-only development. The chart works in frontend-only mode and the result screen reports that the AI reflection is unavailable.
 
-```
-Neural-Decider/
-├── src/
-│   ├── components/          # React components
-│   ├── pages/              # Page components
-│   ├── App.tsx             # Main application component
-│   └── main.tsx            # Entry point
-├── public/                  # Static assets
-├── package.json            # Dependencies and scripts
-├── vite.config.ts          # Vite configuration
-├── tsconfig.json           # TypeScript configuration
-└── README.md               # This file
-```
+Run `npm test` for the offline API tests, `npx tsc --noEmit` for type checking, and `npm run build` for the production frontend in `dist/`. Static preview (`npm run preview`) serves only that frontend.
 
-## 🚀 Getting Started
+## Vercel configuration
 
-### Prerequisites
+Use the Vite preset, repository root, Node.js 24.x, build command `npm run build`, and output directory `dist`. Vercel serves `api/analyze.ts` as a Node.js Function. Set these variables in Project Settings for Production and each Preview or Development environment where AI analysis is needed.
 
-- Node.js (v18 or higher)
-- npm or yarn
-- Google Generative AI API key
+| Server variable | Value |
+| --- | --- |
+| `GEMINI_API_KEY` | A Gemini API key with access to `gemini-3-flash-preview` |
+| `UPSTASH_REDIS_REST_URL` | The HTTPS REST endpoint of an Upstash Redis database |
+| `UPSTASH_REDIS_REST_TOKEN` | The database's write-capable REST token |
+| `GEMINI_DAILY_REQUEST_BUDGET` | Optional global limit per UTC calendar day. Defaults to 100. Use a nonnegative safe integer. Zero pauses Gemini requests. |
 
-### Installation
+The [Upstash Redis free plan](https://upstash.com/pricing/redis) supports the shared counters. Environments using the same database share the global budget. Remove old browser-prefixed key settings before building. If a previous build used a browser key, revoke that key and configure a replacement. Old bundles can retain the previous value.
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/techieNiladri/Neural-Decider.git
-   cd Neural-Decider
-   ```
+## Analysis endpoint
 
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
+The browser posts the 25 decisions to `/api/analyze`. The participant's name stays in the browser. The function caps the JSON body at 16 KiB and checks the sequence, category, allowed choices, timeout flag and time against the same question bank the quiz uses. Only validated decision fields are sent to Gemini. The result contains a five-word summary and an AI-assisted reflection.
 
-3. **Configure Environment Variables**
-   Create a `.env` file in the root directory:
-   ```env
-   VITE_GOOGLE_API_KEY=your_google_generative_ai_api_key
-   ```
+A single atomic Redis operation reserves one attempt against all three limits before each Gemini call. The minute limits are five per client and 60 across the database. The global daily counter resets at midnight UTC. Failed Gemini calls consume their reservation, and denied requests consume none. Expiring counter keys use a keyed hash of the Vercel-provided IP. Requests missing this header share a bucket. Shared networks can hit the client limit together. The API returns HTTP 429 with a 60-second retry interval for minute limits or the seconds until midnight UTC for daily exhaustion. If the budget setting is invalid or the limiter is unavailable, the function returns 503 before calling Gemini.
 
-4. **Start the development server**
-   ```bash
-   npm run dev
-   ```
-
-   The application will be available at `http://localhost:5173`
-
-### Building for Production
-
-```bash
-npm run build
-```
-
-The optimized build output will be in the `dist/` directory.
-
-### Preview Production Build
-
-```bash
-npm run preview
-```
+Request body reads have a five-second deadline, Redis calls three seconds, and Gemini calls 25 seconds. A provider failure, timeout, blocked response or malformed profile produces an error. The result screen still shows the locally calculated chart.
 
 ## 🎮 How It Works
 
@@ -115,7 +74,6 @@ npm run preview
 ### Main Dependencies
 - **react** (^19.2.3): Core React library for building UI
 - **react-dom** (^19.2.3): React rendering for the DOM
-- **@google/genai** (^1.34.0): Google Generative AI integration
 - **recharts** (^3.6.0): Composable charting library for React
 
 ### Dev Dependencies

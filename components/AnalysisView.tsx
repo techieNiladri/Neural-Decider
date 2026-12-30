@@ -22,9 +22,9 @@ const AnalysisView: React.FC<AnalysisViewProps> = ({ result, onRestart }) => {
           <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-cyan-500/40 to-transparent" />
           <div className="text-center relative z-10">
             <p className="text-cyan-400 font-display font-bold text-[11px] tracking-[0.8em] uppercase mb-10 opacity-60">
-              Verified Neural Identity
+              {result.analysisError ? "Decision summary" : "Your choices in five words"}
             </p>
-            <h2 className="text-6xl md:text-9xl font-display font-bold text-white mb-10 uppercase tracking-tighter leading-none">
+            <h2 className="text-[clamp(2.25rem,10vw,8rem)] [overflow-wrap:anywhere] font-display font-bold text-white mb-10 uppercase tracking-tighter leading-none">
               {result.userName}
             </h2>
             <div className="h-[1px] w-48 bg-white/10 mx-auto mb-12" />
@@ -64,7 +64,7 @@ const AnalysisView: React.FC<AnalysisViewProps> = ({ result, onRestart }) => {
                   axisLine={false}
                 />
                 <Radar
-                  name="Trait Alignment"
+                  name="Decision summary"
                   dataKey="value"
                   stroke="#22d3ee"
                   strokeWidth={4}
@@ -87,16 +87,19 @@ const AnalysisView: React.FC<AnalysisViewProps> = ({ result, onRestart }) => {
               </RadarChart>
             </ResponsiveContainer>
           </div>
+          <p className="text-center text-sm leading-relaxed text-slate-400">
+            Scores summarize your responses to the scored quiz questions. They are not validated measures of personality.
+          </p>
         </div>
 
         <div className="xl:col-span-5 flex flex-col gap-8">
           <div className="bg-gradient-to-br from-slate-900/80 to-indigo-950/40 p-12 rounded-[4rem] border border-white/10 shadow-2xl flex-1 flex flex-col justify-center relative min-h-[400px]">
             <div className="relative z-10 space-y-8">
               <h3 className="text-sm font-display font-bold text-cyan-400 uppercase tracking-[0.4em] opacity-80">
-                Behavioral Intelligence Audit
+                AI-assisted reflection
               </h3>
               <p className="text-slate-200 text-2xl md:text-3xl leading-relaxed font-light italic tracking-tight">
-                {result.geminiProfile}
+                {result.analysisError ?? result.geminiProfile}
               </p>
             </div>
           </div>
@@ -132,13 +135,11 @@ const AnalysisView: React.FC<AnalysisViewProps> = ({ result, onRestart }) => {
                 Niladri Dey
               </h4>
               <p className="text-cyan-400 font-display text-[10px] font-bold uppercase tracking-[0.4em]">
-                Neural Experience Architect
+                Project creator
               </p>
             </div>
             <p className="text-slate-400 max-w-md text-sm leading-relaxed font-light italic opacity-80">
-              Mapping the intersection of human cognition and adaptive
-              intelligence. This protocol analyzes micro-decisions to build a
-              holistic behavioral fingerprint.
+              This quiz explores everyday choices through timed scenarios and AI-assisted reflection.
             </p>
             <div className="flex justify-center md:justify-start gap-8 pt-2">
               <a
@@ -158,7 +159,7 @@ const AnalysisView: React.FC<AnalysisViewProps> = ({ result, onRestart }) => {
         </div>
 
         <p className="mt-20 text-slate-800 text-[10px] font-display tracking-[0.8em] uppercase opacity-40">
-          © {new Date().getFullYear()} BEHAVIORAL PROTOCOL LABS
+          © {new Date().getFullYear()} NEURAL-DECIDER
         </p>
       </div>
     </div>
