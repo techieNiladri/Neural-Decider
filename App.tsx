@@ -1,4 +1,5 @@
 
+import './quiz.css';
 import React, { useState, useEffect, useRef } from 'react';
 import { QUESTIONS } from './constants.ts';
 import { type UserDecision, type AnalysisResult } from './types.ts';
@@ -49,7 +50,7 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className={`min-h-screen flex flex-col items-center justify-center relative transition-all duration-[2000ms] ease-in-out overflow-hidden bg-ethereal`}>
+    <div className="quiz-shell min-h-screen flex flex-col items-center justify-center relative bg-ethereal">
       <div className="absolute inset-0 pointer-events-none -z-10">
         <div className="absolute top-[10%] left-[10%] w-[80%] h-[80%] bg-[radial-gradient(circle_at_center,rgba(79,70,229,0.05)_0%,transparent_70%)] bg-glow-soft" />
       </div>
@@ -117,30 +118,27 @@ const App: React.FC = () => {
       )}
 
       {gameState === 'PLAYING' && turn && (
-        <>
-          <div className="absolute top-12 left-0 right-0 flex flex-col items-center gap-3">
-            <div className="text-slate-500 font-display font-bold tracking-[0.6em] uppercase text-[9px] opacity-40">
-              Quiz progress for {userName}
+        <main className="quiz-stage">
+          <header className="quiz-progress">
+            <div className="quiz-progress-heading font-display">
+              <span>Quiz progress for <strong>{userName}</strong></span>
+              <span aria-hidden="true">{String(currentIndex + 1).padStart(2, '0')} / {QUESTIONS.length}</span>
             </div>
-            <div className="flex gap-1.5">
-              {QUESTIONS.map((_, i) => (
-                <div 
-                  key={i} 
-                  className={`h-[1px] transition-all duration-700 rounded-full ${
-                    i === currentIndex ? 'w-10 bg-white shadow-[0_0_10px_white]' : 
-                    i < currentIndex ? 'w-2 bg-slate-700' : 'w-1.5 bg-slate-900'
-                  }`}
-                />
+            <div className="quiz-indicators" role="progressbar" aria-label="Quiz progress"
+              aria-valuemin={1} aria-valuemax={QUESTIONS.length} aria-valuenow={currentIndex + 1}
+              aria-valuetext={`Question ${currentIndex + 1} of ${QUESTIONS.length}`}>
+              {QUESTIONS.map((q, i) => (
+                <span key={q.id} data-state={i === currentIndex ? 'current' : i < currentIndex ? 'complete' : 'upcoming'} />
               ))}
             </div>
-          </div>
+          </header>
           <DecisionCard 
             key={currentIndex} 
             question={currentQuestion} 
             timeLeft={timeLeft} 
             onSelect={turn.submit}
           />
-        </>
+        </main>
       )}
 
       {gameState === 'ANALYZING' && (
@@ -163,10 +161,7 @@ const App: React.FC = () => {
         />
       )}
 
-      <footer className="fixed bottom-10 left-10 flex items-center gap-6 opacity-20">
-        <div className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
-        <span className="text-slate-400 text-[9px] font-display tracking-[0.5em] uppercase">Neural.Protocol.V2</span>
-      </footer>
+      <footer className="quiz-signature font-display">NEURAL_PROTOCOL V2</footer>
     </div>
   );
 };
