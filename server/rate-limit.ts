@@ -3,12 +3,18 @@ import { isIP } from 'node:net';
 
 // Check all budgets and reserve a slot in one atomic operation.
 const reserve = `
-  for i = #KEYS, 1, -1 do
+  local blocked = {}
+  for i = 1, #KEYS do
     if tonumber(redis.call('GET', KEYS[i]) or '0') >= tonumber(ARGV[i]) then
-      if i == 3 then return -1 end
-      return 0
+      local ttl = redis.call('PTTL', KEYS[i])
+      if ttl == -1 then
+        redis.call('EXPIRE', KEYS[i], ARGV[#KEYS + i])
+        ttl = redis.call('PTTL', KEYS[i])
+      end
+      table.insert(blocked, {i, ttl})
     end
   end
+  if #blocked > 0 then return blocked end
   for i = 1, #KEYS do
     if redis.call('INCR', KEYS[i]) == 1 then redis.call('EXPIRE', KEYS[i], ARGV[#KEYS + i]) end
   end
@@ -40,7 +46,17 @@ export async function analysisRetryAfter(request: Request, url: string, token: s
   if (!response.ok) throw new Error('Limiter unavailable');
   const { result } = await response.json();
   if (result === 1) return 0;
-  if (result === 0) return 60;
-  if (result === -1) return secondsUntilMidnight;
-  throw new Error('Invalid limiter response');
+  if (!Array.isArray(result) || !result.length) throw new Error('Invalid limiter response');
+  let wait = 1;
+  for (const entry of result) {
+    if (!Array.isArray(entry) || entry.length !== 2) throw new Error('Invalid limiter response');
+    const [bucket, ttlMs] = entry;
+    if (![1, 2, 3].includes(bucket) || !Number.isSafeInteger(ttlMs) || ttlMs < -2)
+      throw new Error('Invalid limiter response');
+    // A date-keyed daily budget rolls over at midnight even if the old key lives longer.
+    // A missing key can also be exhausted when the configured daily budget is zero.
+    const seconds = bucket === 3 ? secondsUntilMidnight : ttlMs < 0 ? 60 : Math.ceil(ttlMs / 1000);
+    wait = Math.max(wait, seconds);
+  }
+  return wait;
 }

@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { countdownMessage, remainingSeconds, watchCountdown } from "../services/countdown.ts";
 import {
   Radar,
   RadarChart,
@@ -12,6 +13,12 @@ import { AnalysisResult } from "../types.ts";
 interface AnalysisViewProps {
   result: AnalysisResult;
   onRestart: () => void;
+}
+
+function RetryCountdown({ retryAt }: { retryAt: number }) {
+  const [seconds, setSeconds] = useState(() => remainingSeconds(retryAt));
+  useEffect(() => watchCountdown(retryAt, setSeconds), [retryAt]);
+  return <p role="timer" className="text-sm text-slate-300 tabular-nums">{countdownMessage(seconds)}</p>;
 }
 
 const AnalysisView: React.FC<AnalysisViewProps> = ({ result, onRestart }) => {
@@ -101,6 +108,7 @@ const AnalysisView: React.FC<AnalysisViewProps> = ({ result, onRestart }) => {
               <p className="text-slate-200 text-2xl md:text-3xl leading-relaxed font-light italic tracking-tight">
                 {result.analysisError ?? result.geminiProfile}
               </p>
+              {result.retryAt !== undefined && <RetryCountdown retryAt={result.retryAt} />}
             </div>
           </div>
 

@@ -121,11 +121,11 @@ test('each missing required setting fails closed', async () => {
 });
 
 test('shared limiter denies exhausted budgets and fails closed on store errors', async () => {
-  for (const [result, status] of [[{ result: 0 }, 429], [{ error: env.UPSTASH_REDIS_REST_TOKEN }, 503]]) {
+  for (const [result, status] of [[{ result: [[1, 12401]] }, 429], [{ error: env.UPSTASH_REDIS_REST_TOKEN }, 503]]) {
     const network = upstream(generated, () => Response.json(result));
     const response = await POST(request());
     assert.equal(response.status, status);
-    if (status === 429) assert.equal(response.headers.get('Retry-After'), '60');
+    if (status === 429) assert.equal(response.headers.get('Retry-After'), '13');
     assert.equal((await response.text()).includes(env.UPSTASH_REDIS_REST_TOKEN), false);
     assert.equal(network.mock.callCount(), 1);
     network.mock.restore();
@@ -189,7 +189,7 @@ test('exhausted daily budget blocks another client until the next UTC day', asyn
   upstream(gemini, options => {
     const [, , , , , dayKey, , , limit] = JSON.parse(options.body);
     const used = counts.get(dayKey) ?? 0;
-    if (used >= limit) return Response.json({ result: -1 });
+    if (used >= limit) return Response.json({ result: [[3, 86400000]] });
     counts.set(dayKey, used + 1);
     return Response.json({ result: 1 });
   });
@@ -250,4 +250,36 @@ test('rejected validation and a Redis timeout identify the failing stage and tot
   assert.deepEqual(diagnostics().map(l => l.event), ['validation.complete', 'redis.complete', 'endpoint.complete']);
   assert.equal(diagnostics()[1].outcome, 'timeout');
   assert.equal(diagnostics()[2].status, 503);
+});
+
+test('Retry-After rounds up the longest exhausted window and leaves Gemini untouched', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1, 23, 59, 30) });
+  for (const [blocked, expected] of [
+    [[[1, 0]], 1],
+    [[[2, 1]], 1],
+    [[[1, 1750], [2, 18400]], 19],
+    [[[1, 38400], [2, 27000], [3, 84000000]], 39],
+    [[[1, 750], [2, 27000], [3, 84000000]], 30],
+    [[[1, -1], [2, 12600]], 60],
+    [[[2, -2]], 60],
+    [[[3, -2]], 30]
+  ]) {
+    const network = upstream(generated, () => Response.json({ result: blocked }));
+    const response = await POST(request());
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get('Retry-After'), String(expected));
+    assert.equal(network.mock.callCount(), 1);
+    network.mock.restore();
+  }
+});
+
+test('malformed Redis TTL records fail closed', async () => {
+  for (const blocked of [[], [[1]], [[1, null]], [[1, -3]], [[2, 1.5]], [[4, 100]], [[1, '500']]]) {
+    const network = upstream(generated, () => Response.json({ result: blocked }));
+    const response = await POST(request());
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('Retry-After'), null);
+    assert.equal(network.mock.callCount(), 1);
+    network.mock.restore();
+  }
 });

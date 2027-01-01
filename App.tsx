@@ -2,10 +2,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { QUESTIONS } from './constants.ts';
 import { type UserDecision, type AnalysisResult } from './types.ts';
-import { calculateRadarScores } from './services/radarScores.ts';
+import { buildAnalysisResult } from './services/analysisResult.ts';
 import DecisionCard from './components/DecisionCard.tsx';
 import AnalysisView from './components/AnalysisView.tsx';
-import { getAIAnalysis } from './services/geminiService.ts';
 import { startQuiz, type QuizTurn } from './services/quiz.ts';
 
 const App: React.FC = () => {
@@ -22,27 +21,7 @@ const App: React.FC = () => {
   const processAnalysis = async (allDecisions: UserDecision[]) => {
     setGameState('ANALYZING');
     
-    const finalScores = calculateRadarScores(allDecisions);
-
-    let profile: Awaited<ReturnType<typeof getAIAnalysis>> | undefined;
-    let analysisError: string | undefined;
-    try {
-      profile = await getAIAnalysis(allDecisions);
-    } catch (error) {
-      analysisError = error instanceof Error && error.message === 'rate-limited'
-        ? 'Too many analysis requests. Please try again later.'
-        : 'The AI reflection is unavailable. You can still view your decision scores.';
-    }
-
-    setAnalysisResult({
-      userName: userName || "Participant",
-      fiveWordProfile: profile?.archetype,
-      title: "Decision reflection",
-      description: "Based on your real-time responses.",
-      scores: finalScores,
-      geminiProfile: profile?.insight,
-      analysisError
-    });
+    setAnalysisResult(await buildAnalysisResult(userName, allDecisions));
     setGameState('RESULT');
   };
 

@@ -43,5 +43,6 @@ export interface AnalysisResult {
     fullMark: number;
   }[];
   analysisError?: string;
+  retryAt?: number;
   geminiProfile?: string;
 }
